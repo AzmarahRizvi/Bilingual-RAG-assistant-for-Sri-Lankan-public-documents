@@ -1,0 +1,60 @@
+# Corpus manifest. Every document is pinned by URL + sha256 so ingestion is reproducible
+# and a silently re-published PDF on the IRD site is caught instead of shifting the eval.
+#
+# skip_pages: 0-indexed inclusive ranges for cover pages / tables of contents. The ToC
+#   repeats every section heading, so parsing it would create ~200 phantom sections.
+# encoding: "unicode" or "fm_abhaya" (legacy ASCII-mapped Sinhala font; converted per span).
+documents:
+  - id: ira-2017-cons-en
+    title: Inland Revenue Act, No. 24 of 2017 (consolidated, incl. 2025 amendments)
+    act_name: Inland Revenue Act
+    act_number: 24
+    year: 2017
+    language: en
+    version: consolidated-2025
+    kind: principal
+    encoding: unicode
+    url: https://www.ird.gov.lk/en/publications/Acts_Income%20Tax_2017/IRA_Cons_Act_-_2025_Changes.pdf
+    sha256: 1f0c6f5844a53e4f87d5e69837c51d204a3a37b0659facc92cab7ab7bf67f46c
+    skip_pages: [[0, 9]]
+
+  - id: ira-amend-11-2026-en
+    title: Inland Revenue (Amendment) Act, No. 11 of 2026
+    act_name: Inland Revenue (Amendment) Act
+    act_number: 11
+    year: 2026
+    language: en
+    version: as-enacted
+    kind: amendment
+    encoding: unicode
+    url: https://www.ird.gov.lk/en/publications/Acts_Income%20Tax_2017/IR_Act_No_11-2026_E.pdf
+    sha256: 25c44cdd1e93e39e62ad254d1c32624b6a4f99d4d119bd98bb81930db6d5270e
+    skip_pages: [[0, 1]]
+
+  - id: ira-2017-si
+    title: 2017 අංක 24 දරන දේශීය ආදායම් පනත
+    act_name: දේශීය ආදායම් පනත
+    act_number: 24
+    year: 2017
+    language: si
+    # The IRD publishes no consolidated Sinhala text, so Sinhala answers about later
+    # amendments must come from the English consolidated Act (cross-lingual retrieval).
+    version: as-enacted
+    kind: principal
+    encoding: fm_abhaya
+    url: https://www.ird.gov.lk/si/publications/Acts_Income%20Tax_2017/IR_Act_No._24_2017_S.pdf
+    sha256: 0ab5353335047c88ee4a33f729f7cf218666730c0ee88715a20dfce0b973603d
+    skip_pages: [[0, 12]]
+
+  - id: ira-amend-11-2026-si
+    title: 2026 අංක 11 දරන දේශීය ආදායම් (සංශෝධන) පනත
+    act_name: දේශීය ආදායම් (සංශෝධන) පනත
+    act_number: 11
+    year: 2026
+    language: si
+    version: as-enacted
+    kind: amendment
+    encoding: unicode
+    url: https://www.ird.gov.lk/si/publications/Acts_Income%20Tax_2017/IR_Act_No_11-2026_S.pdf
+    sha256: 12d298e63ac13b5862f4c120b5f67257e19e00351aa793581b070e12b1832e65
+    skip_pages: [[0, 1]]

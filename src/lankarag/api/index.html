@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LankaRAG</title>
+<style>
+  :root { --bg:#fafaf8; --fg:#1d1d1b; --muted:#6b6b66; --line:#e3e2dc; --accent:#8a1c2b; --card:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --fg:#ecebe6; --muted:#9d9c95; --line:#2e2d2a; --accent:#e0707f; --card:#1e1e1c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:16px/1.55 system-ui, "Noto Sans Sinhala", "Iskoola Pota", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
+  form { display:flex; gap:8px; }
+  textarea { flex:1; min-height:52px; padding:12px; border:1px solid var(--line); border-radius:8px;
+             background:var(--card); color:var(--fg); font:inherit; resize:vertical; }
+  button { padding: 0 18px; border:0; border-radius:8px; background:var(--accent); color:#fff;
+           font:inherit; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .examples { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+  .examples a { color: var(--accent); cursor: pointer; margin-right: 12px; }
+  #out { margin-top: 28px; }
+  .answer { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px;
+            white-space: pre-wrap; }
+  .src { border-top:1px solid var(--line); padding:12px 0; font-size:14px; }
+  .src b { color: var(--accent); }
+  .src details { color: var(--muted); margin-top: 4px; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 12px; }
+  .warn { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>LankaRAG</h1>
+  <p class="sub">Questions about the Inland Revenue Act, No. 24 of 2017 and its amendments, answered in English or Sinhala with citations. Not legal advice.</p>
+  <form id="f">
+    <textarea id="q" placeholder="Ask in English or Sinhala"></textarea>
+    <button id="b">Ask</button>
+  </form>
+  <p class="examples">Try:
+    <a data-q="How many days do I need to spend in Sri Lanka to be treated as a resident?">Residence test</a>
+    <a data-q="තක්සේරු වර්ෂයක් යනු කුමක්ද?">තක්සේරු වර්ෂය</a>
+    <a data-q="What is the VAT rate in Sri Lanka?">VAT rate (not in corpus)</a>
+  </p>
+  <div id="out"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+document.querySelectorAll(".examples a").forEach((a) => a.onclick = () => { $("q").value = a.dataset.q; $("f").requestSubmit(); });
+$("f").onsubmit = async (e) => {
+  e.preventDefault();
+  const question = $("q").value.trim();
+  if (!question) return;
+  $("b").disabled = true;
+  $("out").innerHTML = '<p class="meta">Retrieving and reranking… (CPU reranking can take a while)</p>';
+  try {
+    const r = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    const bad = d.citations.filter((c) => !c.grounded).length;
+    $("out").innerHTML =
+      `<div class="answer">${esc(d.answer)}</div>` +
+      (bad ? `<p class="meta warn">${bad} citation quote(s) could not be verified in the source.</p>` : "") +
+      d.sources.map((s) => `<div class="src"><b>[${s.n}]</b> ${esc(s.label)}${s.title ? " — " + esc(s.title) : ""}
+        · <a href="${esc(s.url)}" target="_blank" rel="noopener">pp. ${esc(s.pages)}</a> · ${esc(s.version)}
+        <details><summary>excerpt</summary>${esc(s.excerpt)}</details></div>`).join("") +
+      `<p class="meta">${Math.round(d.timings_ms.total)} ms · $${d.usage.cost_usd.toFixed(5)}</p>`;
+  } catch (err) {
+    $("out").innerHTML = `<p class="warn">${esc(err.message)}</p>`;
+  } finally {
+    $("b").disabled = false;
+  }
+};
+</script>
+</body>
+</html>

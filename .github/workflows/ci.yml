@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --extra dev
+      - run: uv run ruff check src tests
+      - run: uv run pytest -q
+      - name: Golden set integrity (every evidence quote exists verbatim in the corpus)
+        run: uv run lankarag check-golden
+        env:
+          # check-golden reads data/processed/sections.jsonl, which is committed.
+          HF_HUB_OFFLINE: "1"

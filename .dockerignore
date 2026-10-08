@@ -1,0 +1,9 @@
+.venv
+.git
+.env
+data/raw
+data/qdrant
+eval/results
+tests
+infra
+**/__pycache__

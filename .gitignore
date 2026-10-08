@@ -1,0 +1,24 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+
+# Corpus PDFs are public but re-downloadable and checksum-pinned (lankarag download).
+data/raw/
+data/qdrant/
+
+# Index artifacts: only the served index is committed (CI + Docker use it without
+# re-embedding). Ablation indexes are rebuilt with `lankarag index <name>`.
+data/index/*
+!data/index/section-512__bge-m3/
+
+# Per-run eval outputs; the baseline and ablation tables are committed.
+eval/results/*.json
+!eval/results/ablations.json
+!eval/results/baseline-full.json
+
+infra/terraform/.terraform/
+infra/terraform/*.tfstate*
+infra/terraform/.terraform.lock.hcl

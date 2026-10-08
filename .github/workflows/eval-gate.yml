@@ -1,0 +1,97 @@
+# Runs a stratified 30-question subset of the golden set through the real pipeline on every
+# PR that can change answers, scores it with the LLM judge, and fails the check if
+# faithfulness, hallucination rate, recall, citation grounding or correctness regress
+# beyond tolerance against eval/baseline.json. Results are posted as a PR comment.
+name: eval-gate
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "data/**"
+      - "eval/golden.jsonl"
+      - "eval/ci_subset.txt"
+      - "eval/baseline.json"
+      - "pyproject.toml"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: eval-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      HF_HOME: ${{ github.workspace }}/.hf-cache
+      LANKARAG_ENVIRONMENT: ci
+      LANKARAG_RELEASE: ${{ github.sha }}
+      # Optional: traces from CI runs are tagged environment=ci in Langfuse.
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL || 'https://cloud.langfuse.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip without API key (e.g. PRs from forks)
+        if: env.ANTHROPIC_API_KEY == ''
+        run: |
+          echo "::warning::ANTHROPIC_API_KEY not available; eval gate skipped"
+          echo "SKIP=1" >> "$GITHUB_ENV"
+
+      - uses: astral-sh/setup-uv@v6
+        if: env.SKIP != '1'
+        with:
+          enable-cache: true
+
+      - name: Cache Hugging Face models (~4.5 GB)
+        if: env.SKIP != '1'
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.hf-cache
+          key: hf-bge-m3-reranker-v2-m3-v1
+
+      - if: env.SKIP != '1'
+        run: uv sync --frozen
+
+      - name: Run CI eval subset
+        if: env.SKIP != '1'
+        # The committed index artifacts are loaded into an in-memory Qdrant, so no
+        # re-embedding of the corpus happens here.
+        run: uv run lankarag eval --subset ci --name ci --workers 3
+
+      - name: Gate against baseline
+        if: env.SKIP != '1'
+        run: uv run lankarag gate eval/results/ci.json --markdown gate.md
+
+      - name: Comment results on PR
+        if: always() && env.SKIP != '1' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f gate.md || exit 0
+          python - <<'EOF' >> gate.md
+          import json
+          s = json.load(open("eval/results/ci.json"))["summary"]["overall"]
+          keys = ["faithfulness", "hallucination_rate", "false_refusal_rate", "context_recall",
+                  "citation_grounded", "correctness", "latency_p95_ms", "cost_per_1k_queries_usd"]
+          print("\n| metric | value |\n|---|---|")
+          for k in keys:
+              v = s.get(k)
+              print(f"| {k} | {v:.3f} |" if isinstance(v, float) else f"| {k} | {v} |")
+          EOF
+          gh pr comment ${{ github.event.pull_request.number }} --body-file gate.md --edit-last \
+            || gh pr comment ${{ github.event.pull_request.number }} --body-file gate.md
+
+      - uses: actions/upload-artifact@v4
+        if: always() && env.SKIP != '1'
+        with:
+          name: eval-results
+          path: eval/results/ci.json
