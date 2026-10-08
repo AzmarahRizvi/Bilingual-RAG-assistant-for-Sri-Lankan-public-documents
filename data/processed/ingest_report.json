@@ -1,0 +1,51 @@
+[
+  {
+    "doc_id": "ira-2017-cons-en",
+    "sections": 205,
+    "schedules": 6,
+    "untitled_sections": [
+      "25",
+      "123",
+      "130",
+      "155",
+      "158",
+      "180"
+    ],
+    "missing_section_numbers": [],
+    "chars": 408012,
+    "sinhala_ratio": 0.0,
+    "orphan_prebase_signs": 0
+  },
+  {
+    "doc_id": "ira-amend-11-2026-en",
+    "sections": 43,
+    "schedules": 0,
+    "untitled_sections": [],
+    "missing_section_numbers": [],
+    "chars": 50399,
+    "sinhala_ratio": 0.0,
+    "orphan_prebase_signs": 0
+  },
+  {
+    "doc_id": "ira-2017-si",
+    "sections": 203,
+    "schedules": 6,
+    "untitled_sections": [
+      "166"
+    ],
+    "missing_section_numbers": [],
+    "chars": 318418,
+    "sinhala_ratio": 0.998,
+    "orphan_prebase_signs": 1
+  },
+  {
+    "doc_id": "ira-amend-11-2026-si",
+    "sections": 43,
+    "schedules": 0,
+    "untitled_sections": [],
+    "missing_section_numbers": [],
+    "chars": 48889,
+    "sinhala_ratio": 0.995,
+    "orphan_prebase_signs": 3
+  }
+]

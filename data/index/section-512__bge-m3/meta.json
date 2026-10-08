@@ -1,0 +1,12 @@
+{
+  "name": "section-512__bge-m3",
+  "strategy": "section",
+  "chunk_tokens": 512,
+  "overlap": 0,
+  "embedding_model": "BAAI/bge-m3",
+  "mean_chunk_tokens": 326.2,
+  "max_chunk_tokens": 510,
+  "build_seconds": 1150.0,
+  "n_chunks": 756,
+  "dim": 1024
+}
