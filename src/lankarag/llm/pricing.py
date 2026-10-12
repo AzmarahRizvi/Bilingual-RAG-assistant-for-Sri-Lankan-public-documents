@@ -14,10 +14,20 @@ class Price:
 
 
 PRICES = {
+    # Anthropic
     "claude-opus-5-5": Price(4.00, 20.00, 0.20, 5.00),
     "claude-sonnet-5-5": Price(2.00, 10.00, 0.20, 2.50),
     "claude-haiku-4-5": Price(1.00, 5.00, 0.10, 1.25),
     "claude-fable-5-1": Price(10.00, 50.00, 0.25, 12.50),
+    # Google Gemini
+    "gemini-3.8-flash": Price(0.15, 0.60, 0.0375, 0.15),
+    "gemini-2.5-flash": Price(0.15, 0.60, 0.0375, 0.15),
+    "gemini-2.0-flash": Price(0.10, 0.40, 0.025, 0.10),
+    "gemini-1.5-flash": Price(0.075, 0.30, 0.01875, 0.075),
+    "gemini-1.5-pro": Price(1.25, 5.00, 0.3125, 1.25),
+    # OpenAI
+    "gpt-4o": Price(2.50, 10.00, 1.25, 2.50),
+    "gpt-4o-mini": Price(0.15, 0.60, 0.075, 0.15),
 }
 
 

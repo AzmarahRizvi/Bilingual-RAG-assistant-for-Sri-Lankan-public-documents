@@ -18,6 +18,9 @@ log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
+import os
+import re
+
 # Models that run safety classifiers and accept the server-side refusal fallback. On a
 # policy decline the API re-runs the request on Anthropic's recommended fallback model
 # inside the same call, instead of returning an empty refusal to the user.
@@ -93,8 +96,110 @@ class UsageLedger:
 
 
 class LLMClient:
-    def __init__(self, client: anthropic.Anthropic | None = None) -> None:
-        self._client = client or anthropic.Anthropic(max_retries=3, timeout=120.0)
+    def __init__(
+        self,
+        client: Any | None = None,
+        provider: str | None = None,
+        gemini_api_key: str | None = None,
+        openai_api_key: str | None = None,
+        anthropic_api_key: str | None = None,
+    ) -> None:
+        self._provider = provider
+        self._gemini_api_key = gemini_api_key
+        self._openai_api_key = openai_api_key
+        self._anthropic_api_key = anthropic_api_key
+
+        self._gemini_client: Any | None = None
+        self._openai_client: Any | None = None
+        self._anthropic_client: Any | None = None
+
+        if client is not None:
+            mod_name = getattr(type(client), "__module__", "")
+            if "anthropic" in mod_name:
+                self._anthropic_client = client
+                self._provider = "anthropic"
+            elif "openai" in mod_name:
+                self._openai_client = client
+                self._provider = "openai"
+            elif "genai" in mod_name or "google" in mod_name:
+                self._gemini_client = client
+                self._provider = "gemini"
+
+    def _get_gemini_client(self) -> Any:
+        if self._gemini_client is None:
+            from google import genai
+            from lankarag.config import get_settings
+
+            key = (
+                self._gemini_api_key
+                or get_settings().gemini_api_key
+                or os.getenv("GEMINI_API_KEY")
+                or os.getenv("GOOGLE_API_KEY")
+            )
+            if not key or not key.strip():
+                raise ValueError(
+                    "Gemini API key not found. Please set GEMINI_API_KEY in your .env file."
+                )
+            self._gemini_client = genai.Client(api_key=key.strip())
+        return self._gemini_client
+
+    def _get_openai_client(self) -> Any:
+        if self._openai_client is None:
+            import openai
+            from lankarag.config import get_settings
+
+            key = (
+                self._openai_api_key
+                or get_settings().openai_api_key
+                or os.getenv("OPENAI_API_KEY")
+            )
+            if not key or not key.strip():
+                raise ValueError(
+                    "OpenAI API key not found. Please set OPENAI_API_KEY in your .env file."
+                )
+            self._openai_client = openai.OpenAI(api_key=key.strip())
+        return self._openai_client
+
+    def _get_anthropic_client(self) -> Any:
+        if self._anthropic_client is None:
+            import anthropic
+            from lankarag.config import get_settings
+
+            key = (
+                self._anthropic_api_key
+                or get_settings().anthropic_api_key
+                or os.getenv("ANTHROPIC_API_KEY")
+            )
+            if not key or not key.strip():
+                raise ValueError(
+                    "Anthropic API key not found. Please set ANTHROPIC_API_KEY in your .env file."
+                )
+            self._anthropic_client = anthropic.Anthropic(api_key=key.strip(), max_retries=3, timeout=120.0)
+        return self._anthropic_client
+
+    def _resolve_provider(self, model: str) -> str:
+        if model.startswith("gemini"):
+            return "gemini"
+        if model.startswith("claude"):
+            return "anthropic"
+        if model.startswith(("gpt", "o1", "o3", "chatgpt")):
+            return "openai"
+        if self._provider and self._provider != "auto":
+            return self._provider
+
+        from lankarag.config import get_settings
+
+        settings = get_settings()
+        if settings.llm_provider and settings.llm_provider != "auto":
+            return settings.llm_provider
+
+        if settings.gemini_api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
+            return "gemini"
+        if settings.openai_api_key or os.getenv("OPENAI_API_KEY"):
+            return "openai"
+        if settings.anthropic_api_key or os.getenv("ANTHROPIC_API_KEY"):
+            return "anthropic"
+        return "gemini"
 
     def parse(
         self,
@@ -109,6 +214,209 @@ class LLMClient:
         ledger: UsageLedger | None = None,
     ) -> T:
         """One structured-output call. Returns the validated Pydantic object."""
+        provider = self._resolve_provider(model)
+        if provider == "gemini":
+            return self._parse_gemini(
+                model=model,
+                system=system,
+                user=user,
+                output_format=output_format,
+                max_tokens=max_tokens,
+                effort=effort,
+                purpose=purpose,
+                ledger=ledger,
+            )
+        elif provider == "openai":
+            return self._parse_openai(
+                model=model,
+                system=system,
+                user=user,
+                output_format=output_format,
+                max_tokens=max_tokens,
+                effort=effort,
+                purpose=purpose,
+                ledger=ledger,
+            )
+        elif provider == "anthropic":
+            return self._parse_anthropic(
+                model=model,
+                system=system,
+                user=user,
+                output_format=output_format,
+                max_tokens=max_tokens,
+                effort=effort,
+                purpose=purpose,
+                ledger=ledger,
+            )
+        else:
+            raise ValueError(f"Unsupported LLM provider: {provider}")
+
+    def _parse_gemini(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        output_format: type[T],
+        max_tokens: int,
+        effort: str | None,
+        purpose: str,
+        ledger: UsageLedger | None,
+    ) -> T:
+        from google.genai import types
+
+        client = self._get_gemini_client()
+        thinking_budget = 0
+        if effort == "medium":
+            thinking_budget = 1024
+        elif effort == "high":
+            thinking_budget = 2048
+
+        effective_max_tokens = max(max_tokens, 2048) if thinking_budget == 0 else max(max_tokens, 4096)
+
+        cfg = types.GenerateContentConfig(
+            system_instruction=system,
+            response_mime_type="application/json",
+            response_schema=output_format,
+            thinking_config=types.ThinkingConfig(thinking_budget=thinking_budget),
+            max_output_tokens=effective_max_tokens,
+        )
+
+        with tracing.observe(
+            purpose, as_type="generation", model=model, input={"system": system, "user": user}
+        ) as obs:
+            t0 = time.perf_counter()
+            resp = client.models.generate_content(
+                model=model,
+                contents=user,
+                config=cfg,
+            )
+            latency = (time.perf_counter() - t0) * 1000
+
+            u = getattr(resp, "usage_metadata", None)
+            input_tokens = getattr(u, "prompt_token_count", 0) or 0
+            output_tokens = getattr(u, "candidates_token_count", 0) or 0
+            cached_tokens = getattr(u, "cached_content_token_count", 0) or 0
+
+            usage = Usage(
+                model=model,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cache_read_tokens=cached_tokens,
+                latency_ms=latency,
+            )
+            if ledger is not None:
+                ledger.add(purpose, usage)
+
+            candidate = resp.candidates[0] if resp.candidates else None
+            finish_reason = getattr(candidate, "finish_reason", None)
+            if str(finish_reason).upper() in ("SAFETY", "BLOCK", "RECITATION"):
+                raise RefusalError(f"{model} declined: finish_reason={finish_reason}")
+            if str(finish_reason).upper() in ("MAX_TOKENS", "LENGTH"):
+                raise RuntimeError(
+                    f"{purpose}: hit max_tokens limit ({max_tokens}); response truncated by {model}"
+                )
+
+            text = (resp.text or "").strip()
+            if text.startswith("```json"):
+                text = text[7:]
+            if text.startswith("```"):
+                text = text[3:]
+            if text.endswith("```"):
+                text = text[:-3]
+            text = text.strip()
+
+            if not text:
+                raise RuntimeError(
+                    f"{purpose}: empty response from {model} (finish_reason={finish_reason})"
+                )
+
+            parsed_output = output_format.model_validate_json(text)
+
+            obs.update(
+                model=model,
+                output=parsed_output.model_dump(),
+                usage_details={"input": usage.input_tokens, "output": usage.output_tokens},
+                cost_details={"total": usage.cost_usd},
+                metadata={"latency_ms": round(latency, 1)},
+            )
+            return parsed_output
+
+    def _parse_openai(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        output_format: type[T],
+        max_tokens: int,
+        effort: str | None,
+        purpose: str,
+        ledger: UsageLedger | None,
+    ) -> T:
+        client = self._get_openai_client()
+
+        with tracing.observe(
+            purpose, as_type="generation", model=model, input={"system": system, "user": user}
+        ) as obs:
+            t0 = time.perf_counter()
+            resp = client.beta.chat.completions.parse(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                response_format=output_format,
+                max_tokens=max_tokens,
+            )
+            latency = (time.perf_counter() - t0) * 1000
+
+            choice = resp.choices[0]
+            if getattr(choice.message, "refusal", None):
+                raise RefusalError(f"{model} declined: {choice.message.refusal}")
+
+            parsed_output = choice.message.parsed
+            if parsed_output is None:
+                raise RuntimeError(f"{purpose}: no parsed output from {model}")
+
+            u = resp.usage
+            input_tokens = getattr(u, "prompt_tokens", 0) or 0
+            output_tokens = getattr(u, "completion_tokens", 0) or 0
+            details = getattr(u, "prompt_tokens_details", None)
+            cache_read_tokens = getattr(details, "cached_tokens", 0) or 0
+
+            usage = Usage(
+                model=model,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cache_read_tokens=cache_read_tokens,
+                latency_ms=latency,
+            )
+            if ledger is not None:
+                ledger.add(purpose, usage)
+
+            obs.update(
+                model=model,
+                output=parsed_output.model_dump(),
+                usage_details={"input": usage.input_tokens, "output": usage.output_tokens},
+                cost_details={"total": usage.cost_usd},
+                metadata={"latency_ms": round(latency, 1)},
+            )
+            return parsed_output
+
+    def _parse_anthropic(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        output_format: type[T],
+        max_tokens: int,
+        effort: str | None,
+        purpose: str,
+        ledger: UsageLedger | None,
+    ) -> T:
+        client = self._get_anthropic_client()
         kwargs: dict[str, Any] = {
             "model": model,
             "max_tokens": max_tokens,
@@ -124,11 +432,11 @@ class LLMClient:
         ) as obs:
             t0 = time.perf_counter()
             if model.startswith(_FALLBACK_MODELS):
-                resp = self._client.beta.messages.parse(
+                resp = client.beta.messages.parse(
                     betas=[_FALLBACK_BETA], fallbacks="default", **kwargs
                 )
             else:
-                resp = self._client.messages.parse(**kwargs)
+                resp = client.messages.parse(**kwargs)
             latency = (time.perf_counter() - t0) * 1000
 
             u = resp.usage

@@ -41,7 +41,7 @@ def rewrite_query(
         system=SYSTEM,
         user=question,
         output_format=RewrittenQuery,
-        max_tokens=512,
+        max_tokens=2048,
         purpose="rewrite",
         ledger=ledger,
     )

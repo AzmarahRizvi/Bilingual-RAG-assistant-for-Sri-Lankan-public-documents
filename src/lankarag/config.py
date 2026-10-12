@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,12 +67,42 @@ class Settings(BaseSettings):
 
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
 
+    # --- LLM Providers & Keys ----------------------------------------------------------
+    llm_provider: Literal["gemini", "anthropic", "openai", "auto"] = Field(
+        default="gemini",
+        validation_alias=AliasChoices("LANKARAG_LLM_PROVIDER", "LLM_PROVIDER"),
+    )
+    gemini_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY", "LANKARAG_GEMINI_API_KEY"),
+    )
+    openai_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("OPENAI_API_KEY", "LANKARAG_OPENAI_API_KEY"),
+    )
+    anthropic_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ANTHROPIC_API_KEY", "LANKARAG_ANTHROPIC_API_KEY"),
+    )
+
     # --- LLMs --------------------------------------------------------------------------
-    generation_model: str = "claude-sonnet-5-5"
+    generation_model: str = "gemini-3.8-flash"
     generation_effort: Literal["low", "medium", "high"] = "low"
-    rewrite_model: str = "claude-haiku-4-5"
-    judge_model: str = "claude-haiku-4-5"
+    rewrite_model: str = "gemini-3.8-flash"
+    judge_model: str = "gemini-3.8-flash"
     max_answer_tokens: int = 4096
+
+    @model_validator(mode="after")
+    def _adapt_provider_defaults(self) -> Settings:
+        if self.llm_provider == "anthropic" and self.generation_model == "gemini-3.8-flash":
+            self.generation_model = "claude-sonnet-5-5"
+            self.rewrite_model = "claude-haiku-4-5"
+            self.judge_model = "claude-haiku-4-5"
+        elif self.llm_provider == "openai" and self.generation_model == "gemini-3.8-flash":
+            self.generation_model = "gpt-4o"
+            self.rewrite_model = "gpt-4o-mini"
+            self.judge_model = "gpt-4o-mini"
+        return self
 
     # --- observability -----------------------------------------------------------------
     # Tracing is enabled iff LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY are set (Langfuse's
