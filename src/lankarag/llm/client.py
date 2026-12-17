@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, TypeVar
 
-import anthropic
 from pydantic import BaseModel
 
 from lankarag import tracing
@@ -17,9 +17,6 @@ from lankarag.llm.pricing import cost_usd
 log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
-
-import os
-import re
 
 # Models that run safety classifiers and accept the server-side refusal fallback. On a
 # policy decline the API re-runs the request on Anthropic's recommended fallback model
@@ -124,10 +121,16 @@ class LLMClient:
             elif "genai" in mod_name or "google" in mod_name:
                 self._gemini_client = client
                 self._provider = "gemini"
+            else:
+                # Unrecognised module (wrappers, test doubles): trust `provider`, defaulting
+                # to the Anthropic interface this class was written against.
+                self._provider = provider or "anthropic"
+                setattr(self, f"_{self._provider}_client", client)
 
     def _get_gemini_client(self) -> Any:
         if self._gemini_client is None:
             from google import genai
+
             from lankarag.config import get_settings
 
             key = (
@@ -146,6 +149,7 @@ class LLMClient:
     def _get_openai_client(self) -> Any:
         if self._openai_client is None:
             import openai
+
             from lankarag.config import get_settings
 
             key = (
@@ -163,6 +167,7 @@ class LLMClient:
     def _get_anthropic_client(self) -> Any:
         if self._anthropic_client is None:
             import anthropic
+
             from lankarag.config import get_settings
 
             key = (
@@ -174,7 +179,9 @@ class LLMClient:
                 raise ValueError(
                     "Anthropic API key not found. Please set ANTHROPIC_API_KEY in your .env file."
                 )
-            self._anthropic_client = anthropic.Anthropic(api_key=key.strip(), max_retries=3, timeout=120.0)
+            self._anthropic_client = anthropic.Anthropic(
+                api_key=key.strip(), max_retries=3, timeout=120.0
+            )
         return self._anthropic_client
 
     def _resolve_provider(self, model: str) -> str:
@@ -272,7 +279,8 @@ class LLMClient:
         elif effort == "high":
             thinking_budget = 2048
 
-        effective_max_tokens = max(max_tokens, 2048) if thinking_budget == 0 else max(max_tokens, 4096)
+        min_tokens = 2048 if thinking_budget == 0 else 4096
+        effective_max_tokens = max(max_tokens, min_tokens)
 
         cfg = types.GenerateContentConfig(
             system_instruction=system,

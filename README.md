@@ -90,6 +90,35 @@ and the generation prompt explains how to read them.
 emits an English and a Sinhala query; BGE-M3 handles the cross-lingual dense match, and the
 English query gives BM25 something to match.
 
+## Agentic RAG (LangGraph)
+
+`/ask` always retrieves. `/agent` first lets a tool-calling planner decide *what to do*,
+built as a [LangGraph](https://langchain-ai.github.io/langgraph/) state graph
+([agent/graph.py](src/lankarag/agent/graph.py)):
+
+```
+START ─▶ planner ─(tool calls)─▶ tools ─▶ planner ─ ... (≤ 4 rounds)
+            ├─ ask_clarifying_question ─▶ END   action="clarify"
+            ├─ decline ─────────────────▶ END   action="refuse"
+            └─ READY ─▶ answer (grounded generator, verified citations) ─▶ END
+```
+
+| Tool | What it does |
+|---|---|
+| `search_tax_law(query)` | the full hybrid retrieval pipeline above; may be called once per sub-question |
+| `lookup_section(section_id, language)` | SQL lookup in a SQLite table of the index ("s. 15a", "Third Schedule") |
+| `convert_currency(amount, from, to)` | live exchange rate from an external API (open.er-api.com) |
+| `ask_clarifying_question(question)` | stop and ask the user, e.g. "how much tax do I pay?" |
+| `decline(reason)` | out of scope: other countries, VAT/customs, personal advice |
+
+The planner uses native tool calling through LangChain chat models (Gemini, Claude or
+OpenAI, matching `LLM_PROVIDER`), but it never writes the answer. Every chunk the tools
+collect goes to the same grounded generator as `/ask`, so citations are still checked
+verbatim. Tool facts such as exchange rates go into a separate, non-citable
+`<tool_results>` block. Tool failures are returned to the planner as messages instead of
+raised, and planner tokens are counted in the same cost ledger and Langfuse trace.
+The response adds `action` and the list of `tool_calls`.
+
 ## Chunking strategies
 
 All sizes are in XLM-R tokens (Sinhala needs 2–3× more tokens per character than English).
@@ -159,6 +188,7 @@ curl -s localhost:8000/ask -H 'content-type: application/json' \
 ```
 
 * `/ask`: answer + sources + citations (with `grounded` flags) + per-stage timings + cost.
+* `/agent`: the same response plus `action` (answer / clarify / refuse) and `tool_calls`.
 * `/metrics`: rolling p50/p95 latency, not-found rate, cost per 1k queries.
 * Every query logs one JSON line (`lankarag.query`) with timings, tokens and cost, and
   produces a Langfuse trace with `rewrite`, `dense_search`, `rerank` and `generate` spans when
@@ -202,6 +232,7 @@ uv run lankarag download                 # PDFs, sha256-verified against data/co
 uv run lankarag ingest                   # -> data/processed/sections.jsonl + ingest_report.json
 uv run lankarag index section-512__bge-m3
 uv run lankarag ask "How many days make an individual resident in Sri Lanka?"
+uv run lankarag agent "Is USD 2,000 a month of foreign employment income taxable?"
 uv run lankarag eval --no-llm            # retrieval metrics only, no API key needed
 uv run lankarag eval --name full         # full generation + judge run
 uv run lankarag ablate                   # retrieval ablation grid -> eval/results/ablations.md

@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from lankarag import tracing
+from lankarag.agent.graph import AgentResult
 from lankarag.config import get_settings
 from lankarag.llm.client import RefusalError
 from lankarag.rag import AskResult, get_pipeline
@@ -133,6 +134,41 @@ def ask(req: AskRequest) -> AskResult:
                 "output_tokens": res.usage["output_tokens"],
                 "cost_usd": res.usage["cost_usd"],
                 "n_sources": len(res.sources),
+                "ungrounded_citations": sum(not c.grounded for c in res.citations),
+                "trace_id": res.trace_id,
+            }
+        )
+    )
+    return res
+
+
+@app.post("/agent", response_model=AgentResult)
+def agent(req: AskRequest) -> AgentResult:
+    """Agentic RAG: a LangGraph planner decides whether to search the Act, look up a
+    section, convert currency, ask a clarifying question or decline, then answers with
+    verified citations."""
+    if not _ready.is_set():
+        raise HTTPException(503, "loading models, retry shortly")
+    try:
+        res = get_pipeline().agent.ask(req.question)
+    except RefusalError as e:
+        stats.errors += 1
+        raise HTTPException(422, f"request declined: {e}") from e
+    except Exception as e:
+        stats.errors += 1
+        log.exception("agent failed")
+        raise HTTPException(500, "internal error") from e
+    stats.add(res)
+    query_log.info(
+        json.dumps(
+            {
+                "event": "agent_query",
+                "language": res.language,
+                "action": res.action,
+                "tools": [t.name for t in res.tool_calls],
+                "answerable": res.answerable,
+                "timings_ms": res.timings_ms,
+                "cost_usd": res.usage["cost_usd"],
                 "ungrounded_citations": sum(not c.grounded for c in res.citations),
                 "trace_id": res.trace_id,
             }

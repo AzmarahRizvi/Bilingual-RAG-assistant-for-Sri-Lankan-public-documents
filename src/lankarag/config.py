@@ -74,7 +74,9 @@ class Settings(BaseSettings):
     )
     gemini_api_key: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY", "LANKARAG_GEMINI_API_KEY"),
+        validation_alias=AliasChoices(
+            "GEMINI_API_KEY", "GOOGLE_API_KEY", "LANKARAG_GEMINI_API_KEY"
+        ),
     )
     openai_api_key: str | None = Field(
         default=None,
@@ -91,6 +93,13 @@ class Settings(BaseSettings):
     rewrite_model: str = "gemini-3.8-flash"
     judge_model: str = "gemini-3.8-flash"
     max_answer_tokens: int = 4096
+
+    # --- agent (LangGraph, POST /agent) ------------------------------------------------
+    # Tool-calling planner model; empty = rewrite_model (a cheap model is enough to route).
+    agent_model: str = ""
+    agent_max_tool_rounds: int = 4  # planner turns that may call tools before answering
+    agent_max_sources: int = 8  # cap on sources passed to the grounded generator
+    exchange_rate_url: str = "https://open.er-api.com/v6/latest/{base}"
 
     @model_validator(mode="after")
     def _adapt_provider_defaults(self) -> Settings:
