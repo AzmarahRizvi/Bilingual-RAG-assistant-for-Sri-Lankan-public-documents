@@ -74,7 +74,9 @@ class Settings(BaseSettings):
     )
     gemini_api_key: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY", "LANKARAG_GEMINI_API_KEY"),
+        validation_alias=AliasChoices(
+            "GEMINI_API_KEY", "GOOGLE_API_KEY", "LANKARAG_GEMINI_API_KEY"
+        ),
     )
     openai_api_key: str | None = Field(
         default=None,
