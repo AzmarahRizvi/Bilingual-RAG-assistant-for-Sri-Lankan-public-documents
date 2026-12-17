@@ -36,6 +36,13 @@ they conflict, follow the most recent text and say that the provision was amende
 5. Answer in {language}. Keep legal terms precise; quote rates, thresholds and dates \
 exactly as written. Be concise: 1-6 sentences, or a short list for multi-part rules."""
 
+TOOL_NOTES_RULE = """
+
+6. A <tool_results> block may follow the sources. It holds facts fetched by tools at \
+question time (e.g. a live exchange rate). You may use those facts and say where they came \
+from (e.g. "at today's rate of ..."), but never cite them with [n] markers: only the \
+numbered sources are citable, and the law itself must still come from the sources."""
+
 
 class Citation(BaseModel):
     source: int = Field(description="1-based source number")
@@ -88,16 +95,25 @@ def generate_answer(
     effort: str | None = None,
     max_tokens: int = 4096,
     ledger: UsageLedger | None = None,
+    tool_notes: list[str] | None = None,
 ) -> tuple[GeneratedAnswer, list[dict]]:
-    """Returns the answer and per-citation verification records."""
+    """Returns the answer and per-citation verification records.
+
+    `tool_notes` are non-citable facts from agent tools (see lankarag.agent)."""
     if not chunks:
         return GeneratedAnswer(answerable=False, answer=NOT_FOUND[language]), []
 
     lang_name = "Sinhala" if language == "si" else "English"
-    user = f"<sources>\n{format_sources(chunks)}\n</sources>\n\n<question>\n{question}\n</question>"
+    system = SYSTEM.format(language=lang_name)
+    user = f"<sources>\n{format_sources(chunks)}\n</sources>\n\n"
+    if tool_notes:
+        notes = "\n".join(f"- {n}" for n in tool_notes)
+        user += f"<tool_results>\n{notes}\n</tool_results>\n\n"
+        system += TOOL_NOTES_RULE
+    user += f"<question>\n{question}\n</question>"
     ans = llm.parse(
         model=model,
-        system=SYSTEM.format(language=lang_name),
+        system=system,
         user=user,
         output_format=GeneratedAnswer,
         max_tokens=max_tokens,

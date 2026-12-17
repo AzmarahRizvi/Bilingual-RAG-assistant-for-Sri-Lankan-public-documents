@@ -57,6 +57,24 @@ def cmd_ask(a) -> None:
     print(f"\n{res.timings_ms['total']:.0f} ms, ${res.usage['cost_usd']:.5f}")
 
 
+def cmd_agent(a) -> None:
+    from lankarag.rag import RAGPipeline
+
+    res = RAGPipeline(index_name=a.index or "").agent.ask(a.question)
+    if a.json:
+        print(res.model_dump_json(indent=2))
+        return
+    for t in res.tool_calls:
+        print(f"> {t.name}({json.dumps(t.args, ensure_ascii=False)})")
+    print(f"\n[{res.action}] {res.answer}\n")
+    for s in res.sources:
+        print(f"[{s.n}] {s.label} - {s.title} (pp. {s.pages}, {s.version})")
+    bad = [c for c in res.citations if not c.grounded]
+    if bad:
+        print(f"\n! {len(bad)} citation quote(s) not found verbatim in their source")
+    print(f"\n{res.timings_ms['total']:.0f} ms, ${res.usage['cost_usd']:.5f}")
+
+
 def _items(a):
     from lankarag.eval.dataset import load_ci_subset, load_golden
 
@@ -186,6 +204,12 @@ def main() -> None:
     sp.add_argument("--index")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_ask)
+
+    sp = sub.add_parser("agent", help="answer one question with the LangGraph agent")
+    sp.add_argument("question")
+    sp.add_argument("--index")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_agent)
 
     for name, fn in (("eval", cmd_eval), ("ablate", cmd_ablate)):
         sp = sub.add_parser(name)

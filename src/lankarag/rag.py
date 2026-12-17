@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 from pydantic import BaseModel
 
@@ -15,6 +15,7 @@ from lankarag.index.store import load_index
 from lankarag.ingest.download import load_manifest
 from lankarag.llm.client import LLMClient, UsageLedger, get_llm
 from lankarag.retrieval.retriever import Retriever
+from lankarag.schema import RetrievedChunk
 from lankarag.text.sinhala import detect_language
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,34 @@ class AskResult(BaseModel):
     trace_id: str | None = None
 
 
+def build_sources(chunks: list[RetrievedChunk], urls: dict[str, str]) -> list[SourceRef]:
+    return [
+        SourceRef(
+            n=i,
+            label=rc.chunk.citation_label,
+            doc_id=rc.chunk.doc_id,
+            section_id=rc.chunk.section_id,
+            title=rc.chunk.title,
+            language=rc.chunk.language,
+            version=rc.chunk.version,
+            pages=f"{rc.chunk.page_start}-{rc.chunk.page_end}",
+            url=f"{urls.get(rc.chunk.doc_id, '')}#page={rc.chunk.page_start}",
+            rerank_score=rc.rerank_score,
+            excerpt=rc.chunk.context_text[:600],
+        )
+        for i, rc in enumerate(chunks, 1)
+    ]
+
+
+def build_citations(checks: list[dict]) -> list[CitationRef]:
+    return [
+        CitationRef(
+            source=c["source"], quote=c["quote"], grounded=c["grounded"], section_id=c["section_id"]
+        )
+        for c in checks
+    ]
+
+
 class RAGPipeline:
     def __init__(
         self, settings: Settings | None = None, llm: LLMClient | None = None, index_name: str = ""
@@ -87,36 +116,13 @@ class RAGPipeline:
             timings = {**retrieval.timings_ms, "generate": (time.perf_counter() - t0) * 1000}
             timings["total"] = (time.perf_counter() - t_start) * 1000
 
-            sources = [
-                SourceRef(
-                    n=i,
-                    label=rc.chunk.citation_label,
-                    doc_id=rc.chunk.doc_id,
-                    section_id=rc.chunk.section_id,
-                    title=rc.chunk.title,
-                    language=rc.chunk.language,
-                    version=rc.chunk.version,
-                    pages=f"{rc.chunk.page_start}-{rc.chunk.page_end}",
-                    url=f"{self._urls.get(rc.chunk.doc_id, '')}#page={rc.chunk.page_start}",
-                    rerank_score=rc.rerank_score,
-                    excerpt=rc.chunk.context_text[:600],
-                )
-                for i, rc in enumerate(retrieval.chunks, 1)
-            ]
+            sources = build_sources(retrieval.chunks, self._urls)
             result = AskResult(
                 question=question,
                 language=language,
                 answer=answer.answer,
                 answerable=answer.answerable,
-                citations=[
-                    CitationRef(
-                        source=c["source"],
-                        quote=c["quote"],
-                        grounded=c["grounded"],
-                        section_id=c["section_id"],
-                    )
-                    for c in checks
-                ],
+                citations=build_citations(checks),
                 sources=sources,
                 queries=retrieval.queries,
                 timings_ms={k: round(v, 1) for k, v in timings.items()},
@@ -140,6 +146,20 @@ class RAGPipeline:
             ledger.cost_usd,
         )
         return result
+
+
+    @cached_property
+    def agent(self):
+        """LangGraph agent over this pipeline's index (see lankarag.agent)."""
+        from lankarag.agent.graph import TaxAgent
+
+        return TaxAgent(
+            retriever=self.retriever,
+            index_chunks=self.index.chunks,
+            llm=self.llm,
+            settings=self.settings,
+            urls=self._urls,
+        )
 
 
 @lru_cache(maxsize=1)

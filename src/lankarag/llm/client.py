@@ -124,6 +124,11 @@ class LLMClient:
             elif "genai" in mod_name or "google" in mod_name:
                 self._gemini_client = client
                 self._provider = "gemini"
+            else:
+                # Unrecognised module (wrappers, test doubles): trust `provider`, defaulting
+                # to the Anthropic interface this class was written against.
+                self._provider = provider or "anthropic"
+                setattr(self, f"_{self._provider}_client", client)
 
     def _get_gemini_client(self) -> Any:
         if self._gemini_client is None:

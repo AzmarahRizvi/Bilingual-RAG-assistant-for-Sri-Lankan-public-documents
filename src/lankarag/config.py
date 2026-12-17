@@ -92,6 +92,13 @@ class Settings(BaseSettings):
     judge_model: str = "gemini-3.8-flash"
     max_answer_tokens: int = 4096
 
+    # --- agent (LangGraph, POST /agent) ------------------------------------------------
+    # Tool-calling planner model; empty = rewrite_model (a cheap model is enough to route).
+    agent_model: str = ""
+    agent_max_tool_rounds: int = 4  # planner turns that may call tools before answering
+    agent_max_sources: int = 8  # cap on sources passed to the grounded generator
+    exchange_rate_url: str = "https://open.er-api.com/v6/latest/{base}"
+
     @model_validator(mode="after")
     def _adapt_provider_defaults(self) -> Settings:
         if self.llm_provider == "anthropic" and self.generation_model == "gemini-3.8-flash":
